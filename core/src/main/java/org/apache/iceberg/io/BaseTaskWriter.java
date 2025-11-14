@@ -52,21 +52,34 @@ public abstract class BaseTaskWriter<T> implements TaskWriter<T> {
   private final OutputFileFactory fileFactory;
   private final FileIO io;
   private final long targetFileSize;
+  protected final boolean disablePositionalDelete;
   private Throwable failure;
 
   protected BaseTaskWriter(
-      PartitionSpec spec,
-      FileFormat format,
-      FileAppenderFactory<T> appenderFactory,
-      OutputFileFactory fileFactory,
-      FileIO io,
-      long targetFileSize) {
+          PartitionSpec spec,
+          FileFormat format,
+          FileAppenderFactory<T> appenderFactory,
+          OutputFileFactory fileFactory,
+          FileIO io,
+          long targetFileSize) {
+    this(spec, format, appenderFactory, fileFactory, io, targetFileSize, false);
+  }
+
+  protected BaseTaskWriter(
+          PartitionSpec spec,
+          FileFormat format,
+          FileAppenderFactory<T> appenderFactory,
+          OutputFileFactory fileFactory,
+          FileIO io,
+          long targetFileSize,
+          boolean disablePositionalDelete) {
     this.spec = spec;
     this.format = format;
     this.appenderFactory = appenderFactory;
     this.fileFactory = fileFactory;
     this.io = io;
     this.targetFileSize = targetFileSize;
+    this.disablePositionalDelete = disablePositionalDelete;
   }
 
   protected PartitionSpec spec() {
@@ -85,10 +98,10 @@ public abstract class BaseTaskWriter<T> implements TaskWriter<T> {
 
     // clean up files created by this writer
     Tasks.foreach(Iterables.concat(completedDataFiles, completedDeleteFiles))
-        .executeWith(ThreadPools.getWorkerPool())
-        .throwFailureWhenFinished()
-        .noRetry()
-        .run(file -> io.deleteFile(file.path().toString()));
+            .executeWith(ThreadPools.getWorkerPool())
+            .throwFailureWhenFinished()
+            .noRetry()
+            .run(file -> io.deleteFile(file.path().toString()));
   }
 
   @Override
@@ -98,10 +111,10 @@ public abstract class BaseTaskWriter<T> implements TaskWriter<T> {
     Preconditions.checkState(failure == null, "Cannot return results from failed writer", failure);
 
     return WriteResult.builder()
-        .addDataFiles(completedDataFiles)
-        .addDeleteFiles(completedDeleteFiles)
-        .addReferencedDataFiles(referencedDataFiles)
-        .build();
+            .addDataFiles(completedDataFiles)
+            .addDeleteFiles(completedDeleteFiles)
+            .addReferencedDataFiles(referencedDataFiles)
+            .build();
   }
 
   /** Base equality delta writer to write both insert records and equality-deletes. */
@@ -113,6 +126,10 @@ public abstract class BaseTaskWriter<T> implements TaskWriter<T> {
     private Map<StructLike, PathOffset> insertedRowMap;
 
     protected BaseEqualityDeltaWriter(StructLike partition, Schema schema, Schema deleteSchema) {
+      this(partition, schema, deleteSchema, false);
+    }
+
+    protected BaseEqualityDeltaWriter(StructLike partition, Schema schema, Schema deleteSchema, boolean disablePositionalDelete) {
       Preconditions.checkNotNull(schema, "Iceberg table schema cannot be null.");
       Preconditions.checkNotNull(deleteSchema, "Equality-delete schema cannot be null.");
       this.structProjection = StructProjection.create(schema, deleteSchema);
@@ -120,8 +137,12 @@ public abstract class BaseTaskWriter<T> implements TaskWriter<T> {
       this.dataWriter = new RollingFileWriter(partition);
       this.eqDeleteWriter = new RollingEqDeleteWriter(partition);
       this.posDeleteWriter =
-          new SortedPosDeleteWriter<>(appenderFactory, fileFactory, format, partition);
-      this.insertedRowMap = StructLikeMap.create(deleteSchema.asStruct());
+              new SortedPosDeleteWriter<>(appenderFactory, fileFactory, format, partition);
+      if (disablePositionalDelete) {
+        this.insertedRowMap = null; //TODO replace with NopMap
+      } else {
+        this.insertedRowMap = StructLikeMap.create(deleteSchema.asStruct());
+      }
     }
 
     /** Wrap the data as a {@link StructLike}. */
@@ -246,9 +267,9 @@ public abstract class BaseTaskWriter<T> implements TaskWriter<T> {
     @Override
     public String toString() {
       return MoreObjects.toStringHelper(this)
-          .add("path", path)
-          .add("row_offset", rowOffset)
-          .toString();
+              .add("path", path)
+              .add("row_offset", rowOffset)
+              .toString();
     }
   }
 

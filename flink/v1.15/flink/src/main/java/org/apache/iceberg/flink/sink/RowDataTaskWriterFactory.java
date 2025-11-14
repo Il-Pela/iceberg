@@ -50,17 +50,18 @@ public class RowDataTaskWriterFactory implements TaskWriterFactory<RowData> {
   private final List<Integer> equalityFieldIds;
   private final boolean upsert;
   private final FileAppenderFactory<RowData> appenderFactory;
+  private final boolean disablePositionalDelete;
 
   private transient OutputFileFactory outputFileFactory;
 
   public RowDataTaskWriterFactory(
-      Table table,
-      RowType flinkSchema,
-      long targetFileSizeBytes,
-      FileFormat format,
-      Map<String, String> writeProperties,
-      List<Integer> equalityFieldIds,
-      boolean upsert) {
+          Table table,
+          RowType flinkSchema,
+          long targetFileSizeBytes,
+          FileFormat format,
+          Map<String, String> writeProperties,
+          List<Integer> equalityFieldIds,
+          boolean upsert) {
     this.table = table;
     this.schema = table.schema();
     this.flinkSchema = flinkSchema;
@@ -70,11 +71,12 @@ public class RowDataTaskWriterFactory implements TaskWriterFactory<RowData> {
     this.format = format;
     this.equalityFieldIds = equalityFieldIds;
     this.upsert = upsert;
+    this.disablePositionalDelete = false; //replace with access to writeProperties proper parameter
 
     if (equalityFieldIds == null || equalityFieldIds.isEmpty()) {
       this.appenderFactory =
-          new FlinkAppenderFactory(
-              table, schema, flinkSchema, writeProperties, spec, null, null, null);
+              new FlinkAppenderFactory(
+                      table, schema, flinkSchema, writeProperties, spec, null, null, null);
     } else if (upsert) {
       // In upsert mode, only the new row is emitted using INSERT row kind. Therefore, any column of
       // the inserted row
@@ -82,83 +84,84 @@ public class RowDataTaskWriterFactory implements TaskWriterFactory<RowData> {
       // contain values
       // that are correct for the deleted row. Therefore, only write the equality delete fields.
       this.appenderFactory =
-          new FlinkAppenderFactory(
-              table,
-              schema,
-              flinkSchema,
-              writeProperties,
-              spec,
-              ArrayUtil.toIntArray(equalityFieldIds),
-              TypeUtil.select(schema, Sets.newHashSet(equalityFieldIds)),
-              null);
+              new FlinkAppenderFactory(
+                      table,
+                      schema,
+                      flinkSchema,
+                      writeProperties,
+                      spec,
+                      ArrayUtil.toIntArray(equalityFieldIds),
+                      TypeUtil.select(schema, Sets.newHashSet(equalityFieldIds)),
+                      null);
     } else {
       this.appenderFactory =
-          new FlinkAppenderFactory(
-              table,
-              schema,
-              flinkSchema,
-              writeProperties,
-              spec,
-              ArrayUtil.toIntArray(equalityFieldIds),
-              schema,
-              null);
+              new FlinkAppenderFactory(
+                      table,
+                      schema,
+                      flinkSchema,
+                      writeProperties,
+                      spec,
+                      ArrayUtil.toIntArray(equalityFieldIds),
+                      schema,
+                      null);
     }
   }
 
   @Override
   public void initialize(int taskId, int attemptId) {
     this.outputFileFactory =
-        OutputFileFactory.builderFor(table, taskId, attemptId).format(format).build();
+            OutputFileFactory.builderFor(table, taskId, attemptId).format(format).build();
   }
 
   @Override
   public TaskWriter<RowData> create() {
     Preconditions.checkNotNull(
-        outputFileFactory,
-        "The outputFileFactory shouldn't be null if we have invoked the initialize().");
+            outputFileFactory,
+            "The outputFileFactory shouldn't be null if we have invoked the initialize().");
 
     if (equalityFieldIds == null || equalityFieldIds.isEmpty()) {
       // Initialize a task writer to write INSERT only.
       if (spec.isUnpartitioned()) {
         return new UnpartitionedWriter<>(
-            spec, format, appenderFactory, outputFileFactory, io, targetFileSizeBytes);
+                spec, format, appenderFactory, outputFileFactory, io, targetFileSizeBytes);
       } else {
         return new RowDataPartitionedFanoutWriter(
-            spec,
-            format,
-            appenderFactory,
-            outputFileFactory,
-            io,
-            targetFileSizeBytes,
-            schema,
-            flinkSchema);
+                spec,
+                format,
+                appenderFactory,
+                outputFileFactory,
+                io,
+                targetFileSizeBytes,
+                schema,
+                flinkSchema);
       }
     } else {
       // Initialize a task writer to write both INSERT and equality DELETE.
       if (spec.isUnpartitioned()) {
         return new UnpartitionedDeltaWriter(
-            spec,
-            format,
-            appenderFactory,
-            outputFileFactory,
-            io,
-            targetFileSizeBytes,
-            schema,
-            flinkSchema,
-            equalityFieldIds,
-            upsert);
+                spec,
+                format,
+                appenderFactory,
+                outputFileFactory,
+                io,
+                targetFileSizeBytes,
+                schema,
+                flinkSchema,
+                equalityFieldIds,
+                upsert);
       } else {
         return new PartitionedDeltaWriter(
-            spec,
-            format,
-            appenderFactory,
-            outputFileFactory,
-            io,
-            targetFileSizeBytes,
-            schema,
-            flinkSchema,
-            equalityFieldIds,
-            upsert);
+                spec,
+                format,
+                appenderFactory,
+                outputFileFactory,
+                io,
+                targetFileSizeBytes,
+                schema,
+                flinkSchema,
+                equalityFieldIds,
+                upsert,
+                disablePositionalDelete);
       }
     }
   }
@@ -169,14 +172,14 @@ public class RowDataTaskWriterFactory implements TaskWriterFactory<RowData> {
     private final RowDataWrapper rowDataWrapper;
 
     RowDataPartitionedFanoutWriter(
-        PartitionSpec spec,
-        FileFormat format,
-        FileAppenderFactory<RowData> appenderFactory,
-        OutputFileFactory fileFactory,
-        FileIO io,
-        long targetFileSize,
-        Schema schema,
-        RowType flinkSchema) {
+            PartitionSpec spec,
+            FileFormat format,
+            FileAppenderFactory<RowData> appenderFactory,
+            OutputFileFactory fileFactory,
+            FileIO io,
+            long targetFileSize,
+            Schema schema,
+            RowType flinkSchema) {
       super(spec, format, appenderFactory, fileFactory, io, targetFileSize);
       this.partitionKey = new PartitionKey(spec, schema);
       this.rowDataWrapper = new RowDataWrapper(flinkSchema, schema.asStruct());

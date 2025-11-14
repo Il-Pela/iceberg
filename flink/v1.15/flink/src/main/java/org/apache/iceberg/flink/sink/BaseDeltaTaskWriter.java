@@ -47,22 +47,38 @@ abstract class BaseDeltaTaskWriter extends BaseTaskWriter<RowData> {
   private final boolean upsert;
 
   BaseDeltaTaskWriter(
-      PartitionSpec spec,
-      FileFormat format,
-      FileAppenderFactory<RowData> appenderFactory,
-      OutputFileFactory fileFactory,
-      FileIO io,
-      long targetFileSize,
-      Schema schema,
-      RowType flinkSchema,
-      List<Integer> equalityFieldIds,
-      boolean upsert) {
-    super(spec, format, appenderFactory, fileFactory, io, targetFileSize);
+          PartitionSpec spec,
+          FileFormat format,
+          FileAppenderFactory<RowData> appenderFactory,
+          OutputFileFactory fileFactory,
+          FileIO io,
+          long targetFileSize,
+          Schema schema,
+          RowType flinkSchema,
+          List<Integer> equalityFieldIds,
+          boolean upsert){
+    this(spec, format, appenderFactory, fileFactory, io, targetFileSize, schema, flinkSchema, equalityFieldIds, upsert,
+            false);
+  }
+
+  BaseDeltaTaskWriter(
+          PartitionSpec spec,
+          FileFormat format,
+          FileAppenderFactory<RowData> appenderFactory,
+          OutputFileFactory fileFactory,
+          FileIO io,
+          long targetFileSize,
+          Schema schema,
+          RowType flinkSchema,
+          List<Integer> equalityFieldIds,
+          boolean upsert,
+          boolean disablePositionalDelete) {
+    super(spec, format, appenderFactory, fileFactory, io, targetFileSize, disablePositionalDelete);
     this.schema = schema;
     this.deleteSchema = TypeUtil.select(schema, Sets.newHashSet(equalityFieldIds));
     this.wrapper = new RowDataWrapper(flinkSchema, schema.asStruct());
     this.keyWrapper =
-        new RowDataWrapper(FlinkSchemaUtil.convert(deleteSchema), deleteSchema.asStruct());
+            new RowDataWrapper(FlinkSchemaUtil.convert(deleteSchema), deleteSchema.asStruct());
     this.keyProjection = RowDataProjection.create(schema, deleteSchema);
     this.upsert = upsert;
   }
@@ -108,7 +124,11 @@ abstract class BaseDeltaTaskWriter extends BaseTaskWriter<RowData> {
 
   protected class RowDataDeltaWriter extends BaseEqualityDeltaWriter {
     RowDataDeltaWriter(PartitionKey partition) {
-      super(partition, schema, deleteSchema);
+      this(partition, false);
+    }
+
+    RowDataDeltaWriter(PartitionKey partition, boolean disablePositionalDelete) {
+      super(partition, schema, deleteSchema, disablePositionalDelete);
     }
 
     @Override

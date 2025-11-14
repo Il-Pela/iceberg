@@ -41,27 +41,29 @@ class PartitionedDeltaWriter extends BaseDeltaTaskWriter {
   private final Map<PartitionKey, RowDataDeltaWriter> writers = Maps.newHashMap();
 
   PartitionedDeltaWriter(
-      PartitionSpec spec,
-      FileFormat format,
-      FileAppenderFactory<RowData> appenderFactory,
-      OutputFileFactory fileFactory,
-      FileIO io,
-      long targetFileSize,
-      Schema schema,
-      RowType flinkSchema,
-      List<Integer> equalityFieldIds,
-      boolean upsert) {
+          PartitionSpec spec,
+          FileFormat format,
+          FileAppenderFactory<RowData> appenderFactory,
+          OutputFileFactory fileFactory,
+          FileIO io,
+          long targetFileSize,
+          Schema schema,
+          RowType flinkSchema,
+          List<Integer> equalityFieldIds,
+          boolean upsert,
+          boolean disablePositionalDelete) {
     super(
-        spec,
-        format,
-        appenderFactory,
-        fileFactory,
-        io,
-        targetFileSize,
-        schema,
-        flinkSchema,
-        equalityFieldIds,
-        upsert);
+            spec,
+            format,
+            appenderFactory,
+            fileFactory,
+            io,
+            targetFileSize,
+            schema,
+            flinkSchema,
+            equalityFieldIds,
+            upsert,
+            disablePositionalDelete);
     this.partitionKey = new PartitionKey(spec, schema);
   }
 
@@ -74,7 +76,7 @@ class PartitionedDeltaWriter extends BaseDeltaTaskWriter {
       // NOTICE: we need to copy a new partition key here, in case of messing up the keys in
       // writers.
       PartitionKey copiedKey = partitionKey.copy();
-      writer = new RowDataDeltaWriter(copiedKey);
+      writer = new RowDataDeltaWriter(copiedKey, disablePositionalDelete);
       writers.put(copiedKey, writer);
     }
 
@@ -85,9 +87,9 @@ class PartitionedDeltaWriter extends BaseDeltaTaskWriter {
   public void close() {
     try {
       Tasks.foreach(writers.values())
-          .throwFailureWhenFinished()
-          .noRetry()
-          .run(RowDataDeltaWriter::close, IOException.class);
+              .throwFailureWhenFinished()
+              .noRetry()
+              .run(RowDataDeltaWriter::close, IOException.class);
 
       writers.clear();
     } catch (IOException e) {
